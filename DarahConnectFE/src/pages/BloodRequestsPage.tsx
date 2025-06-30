@@ -10,12 +10,16 @@ import {
   Building2,
   Droplet,
   Search,
-  RefreshCw
+  RefreshCw,
+  Plus,
+  FileTextIcon,
+  Edit
 } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { useNotification } from '../hooks/useNotification';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
+import EditBloodRequestModal from '../components/EditBloodRequestModal';
 import { HoverScale, FadeIn } from '../components/ui/AnimatedComponents';
 import { Spinner } from '../components/ui/LoadingComponents';
 
@@ -87,6 +91,8 @@ const BloodRequestsPage: React.FC = () => {
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterUrgency, setFilterUrgency] = useState('all');
   const [filterBloodType, setFilterBloodType] = useState('all');
+  const [editRequestModalOpen, setEditRequestModalOpen] = useState(false);
+  const [selectedRequest, setSelectedRequest] = useState<BloodRequest | null>(null);
 
   const { data: bloodRequestsData, loading, error, get } = useApi<BloodRequestsResponse>();
 
@@ -132,6 +138,21 @@ const BloodRequestsPage: React.FC = () => {
     }
   };
 
+  const getUrgencyText = (urgency: string) => {
+    switch (urgency.toLowerCase()) {
+      case 'critical':
+        return 'Sangat Mendesak';
+      case 'high':
+        return 'Mendesak';
+      case 'medium':
+        return 'Sedang';
+      case 'low':
+        return 'Normal';
+      default:
+        return urgency;
+    }
+  };
+
   const getStatusColor = (status: string) => {
     switch (status.toLowerCase()) {
       case 'pending':
@@ -144,6 +165,21 @@ const BloodRequestsPage: React.FC = () => {
         return 'bg-red-100 text-red-800 border-red-200';
       default:
         return 'bg-gray-100 text-gray-800 border-gray-200';
+    }
+  };
+
+  const getStatusText = (status: string) => {
+    switch (status.toLowerCase()) {
+      case 'pending':
+        return 'Menunggu';
+      case 'active':
+        return 'Verified';
+      case 'completed':
+        return 'Selesai';
+      case 'canceled':
+        return 'Dibatalkan';
+      default:
+        return status;
     }
   };
 
@@ -194,6 +230,25 @@ const BloodRequestsPage: React.FC = () => {
     });
   };
 
+  const handleCreateBloodRequest = () => {
+    navigate('/create-blood-request');
+  };
+
+  const handleOpenEditRequestModal = (request: BloodRequest) => {
+    setSelectedRequest(request);
+    setEditRequestModalOpen(true);
+  };
+
+  const handleCloseEditRequestModal = () => {
+    setSelectedRequest(null);
+    setEditRequestModalOpen(false);
+  };
+
+  const handleEditSuccess = () => {
+    // Refresh the data after successful edit
+    get('/blood-request');
+  };
+
   if (loading) {
     return (
       <>
@@ -239,9 +294,22 @@ const BloodRequestsPage: React.FC = () => {
               <h1 className="text-4xl font-bold text-gray-900 mb-4">
                 Permintaan Darah Darurat
               </h1>
-              <p className="text-xl text-gray-600 max-w-3xl mx-auto">
+              <p className="text-xl text-gray-600 max-w-3xl mx-auto mb-8">
                 Bantu menyelamatkan nyawa dengan merespons permintaan darah darurat dari rumah sakit dan pasien yang membutuhkan
               </p>
+              
+              {/* Create Request CTA */}
+              <div className="flex justify-center">
+                <HoverScale scale={1.05}>
+                  <button
+                    onClick={handleCreateBloodRequest}
+                    className="inline-flex items-center space-x-3 bg-gradient-to-r from-green-600 to-green-700 text-white px-8 py-4 rounded-2xl font-bold text-lg hover:from-green-700 hover:to-green-800 transition-all duration-300 shadow-lg hover:shadow-xl"
+                  >
+                    <Plus className="w-6 h-6" />
+                    <span>Buat Permintaan Darah Darurat</span>
+                  </button>
+                </HoverScale>
+              </div>
             </div>
           </FadeIn>
 
@@ -249,26 +317,26 @@ const BloodRequestsPage: React.FC = () => {
           <FadeIn direction="up" delay={0.1}>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
               <div className="bg-white rounded-2xl p-6 shadow-lg text-center">
-                <div className="text-2xl font-bold text-red-600">{bloodRequests.length}</div>
+                <div className="text-2xl font-bold text-blue-600">{bloodRequests.length}</div>
                 <div className="text-sm text-gray-600">Total Permintaan</div>
               </div>
               <div className="bg-white rounded-2xl p-6 shadow-lg text-center">
-                <div className="text-2xl font-bold text-orange-600">
-                  {bloodRequests.filter(r => r.urgency_level === 'Critical').length}
+                <div className="text-2xl font-bold text-red-600">
+                  {bloodRequests.filter(r => r.urgency_level === 'critical').length}
                 </div>
-                <div className="text-sm text-gray-600">Kritis</div>
+                <div className="text-sm text-gray-600">Sangat Mendesak</div>
               </div>
               <div className="bg-white rounded-2xl p-6 shadow-lg text-center">
-                <div className="text-2xl font-bold text-yellow-600">
-                  {bloodRequests.filter(r => r.status === 'pending').length}
+                <div className="text-2xl font-bold text-orange-600">
+                  {bloodRequests.filter(r => r.urgency_level === 'high').length}
                 </div>
-                <div className="text-sm text-gray-600">Menunggu</div>
+                <div className="text-sm text-gray-600">Mendesak</div>
               </div>
               <div className="bg-white rounded-2xl p-6 shadow-lg text-center">
                 <div className="text-2xl font-bold text-green-600">
-                  {bloodRequests.filter(r => r.status === 'active').length}
+                  {bloodRequests.filter(r => r.urgency_level === 'low').length}
                 </div>
-                <div className="text-sm text-gray-600">Aktif</div>
+                <div className="text-sm text-gray-600">Normal</div>
               </div>
             </div>
           </FadeIn>
@@ -309,10 +377,10 @@ const BloodRequestsPage: React.FC = () => {
                     className="px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent text-sm"
                   >
                     <option value="all">Semua Urgensi</option>
-                    <option value="Critical">Kritis</option>
-                    <option value="High">Tinggi</option>
-                    <option value="Medium">Sedang</option>
-                    <option value="Low">Rendah</option>
+                    <option value="critical">Sangat Mendesak</option>
+                    <option value="high">Mendesak</option>
+                    <option value="medium">Sedang</option>
+                    <option value="low">Normal</option>
                   </select>
 
                   <select
@@ -330,6 +398,22 @@ const BloodRequestsPage: React.FC = () => {
                     <option value="O+">O+</option>
                     <option value="O-">O-</option>
                   </select>
+
+                  <button
+                    onClick={handleCreateBloodRequest}
+                    className="flex items-center space-x-2 px-4 py-2 bg-gradient-to-r from-green-600 to-green-700 text-white rounded-xl hover:from-green-700 hover:to-green-800 transition-colors text-sm font-semibold"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Buat Permintaan</span>
+                  </button>
+
+                  <button
+                    onClick={() => navigate('/my-blood-requests')}
+                    className="flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors text-sm font-semibold"
+                  >
+                    <FileTextIcon className="w-4 h-4" />
+                    <span>Permintaan Saya</span>
+                  </button>
 
                   <button
                     onClick={handleRefresh}
@@ -359,7 +443,7 @@ const BloodRequestsPage: React.FC = () => {
                           <span className="font-semibold">{request.quantity} Kantong</span>
                         </div>
                         <div className={`px-2 py-1 rounded-full text-xs font-semibold ${getUrgencyColor(request.urgency_level)}`}>
-                          {request.urgency_level}
+                          {getUrgencyText(request.urgency_level)}
                         </div>
                       </div>
                       <h3 className="font-bold text-lg">{request.event_name}</h3>
@@ -418,7 +502,7 @@ const BloodRequestsPage: React.FC = () => {
                       {/* Status */}
                       <div className="flex items-center justify-between">
                         <span className={`px-3 py-1 rounded-full text-sm font-medium border ${getStatusColor(request.status)}`}>
-                          {request.status}
+                          {getStatusText(request.status)}
                         </span>
                         <span className="text-xs text-gray-500">
                           {formatDate(request.created_at)}
@@ -427,7 +511,23 @@ const BloodRequestsPage: React.FC = () => {
                     </div>
 
                     {/* Actions */}
-                    <div className="p-4 bg-gray-50 border-t">
+                    <div className="p-4 bg-gray-50 border-t space-y-2">
+                      {/* Edit Button - Only show if user is the request owner */}
+                      {request.user_id === parseInt(localStorage.getItem('userId') || '0') && (
+                        <button
+                          onClick={() => handleOpenEditRequestModal(request)}
+                          disabled={request.status === 'completed' || request.status === 'canceled'}
+                          className="w-full bg-blue-600 text-white py-2 px-4 rounded-xl font-semibold hover:bg-blue-700 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed flex items-center justify-center space-x-2"
+                        >
+                          <Edit className="w-4 h-4" />
+                          <span>
+                            {request.status === 'completed' ? 'Tidak Dapat Diedit' :
+                             request.status === 'canceled' ? 'Tidak Dapat Diedit' :
+                             'Edit Permintaan'}
+                          </span>
+                        </button>
+                      )}
+                      
                       <button
                         onClick={() => handleDonate(request)}
                         disabled={request.status === 'completed' || request.status === 'canceled'}
@@ -455,30 +555,48 @@ const BloodRequestsPage: React.FC = () => {
                 <h3 className="text-xl font-semibold text-gray-900 mb-2">
                   Tidak Ada Permintaan Ditemukan
                 </h3>
-                <p className="text-gray-600 mb-4">
+                <p className="text-gray-600 mb-6">
                   {searchTerm || filterStatus !== 'all' || filterUrgency !== 'all' || filterBloodType !== 'all'
                     ? 'Coba ubah filter atau kata kunci pencarian'
                     : 'Belum ada permintaan darah saat ini'}
                 </p>
-                {(searchTerm || filterStatus !== 'all' || filterUrgency !== 'all' || filterBloodType !== 'all') && (
-                  <button
-                    onClick={() => {
-                      setSearchTerm('');
-                      setFilterStatus('all');
-                      setFilterUrgency('all');
-                      setFilterBloodType('all');
-                    }}
-                    className="bg-red-600 text-white px-6 py-2 rounded-xl hover:bg-red-700 transition-colors"
-                  >
-                    Reset Filter
-                  </button>
-                )}
+                <div className="flex justify-center space-x-4">
+                  {(searchTerm || filterStatus !== 'all' || filterUrgency !== 'all' || filterBloodType !== 'all') ? (
+                    <button
+                      onClick={() => {
+                        setSearchTerm('');
+                        setFilterStatus('all');
+                        setFilterUrgency('all');
+                        setFilterBloodType('all');
+                      }}
+                      className="bg-red-600 text-white px-6 py-2 rounded-xl hover:bg-red-700 transition-colors"
+                    >
+                      Reset Filter
+                    </button>
+                  ) : (
+                    <button
+                      onClick={handleCreateBloodRequest}
+                      className="inline-flex items-center space-x-2 bg-gradient-to-r from-green-600 to-green-700 text-white px-6 py-3 rounded-xl font-semibold hover:from-green-700 hover:to-green-800 transition-colors"
+                    >
+                      <Plus className="w-5 h-5" />
+                      <span>Buat Permintaan Pertama</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </FadeIn>
           )}
         </div>
       </div>
       <Footer />
+      {selectedRequest && (
+        <EditBloodRequestModal
+          isOpen={editRequestModalOpen}
+          onClose={handleCloseEditRequestModal}
+          onSuccess={handleEditSuccess}
+          bloodRequest={selectedRequest}
+        />
+      )}
     </>
   );
 };
