@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   Heart, 
@@ -13,7 +13,13 @@ import {
   RefreshCw,
   Plus,
   FileTextIcon,
-  Edit
+  Edit,
+  Filter,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  SortAsc,
+  SortDesc,
+  X
 } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { useNotification } from '../hooks/useNotification';
@@ -70,6 +76,7 @@ interface BloodRequest {
   created_at: string;
   updated_at: string;
   image_url?: string;
+  url_file?: string;
   description?: string;
 }
 
@@ -87,44 +94,191 @@ interface BloodRequestsResponse {
   };
 }
 
+interface FilterState {
+  search: string;
+  urgency_level: string;
+  blood_type: string;
+  min_quantity: string;
+  max_quantity: string;
+  start_date: string;
+  end_date: string;
+  status: string;
+}
+
+interface PaginationState {
+  page: number;
+  limit: number;
+  sort: string;
+  order: 'asc' | 'desc';
+}
+
 const BloodRequestsPage: React.FC = () => {
   const navigate = useNavigate();
   const { addNotification } = useNotification();
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterStatus, setFilterStatus] = useState('all');
-  const [filterUrgency, setFilterUrgency] = useState('all');
-  const [filterBloodType, setFilterBloodType] = useState('all');
   const [editRequestModalOpen, setEditRequestModalOpen] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState<BloodRequest | null>(null);
-
-  const { data: bloodRequestsData, loading, error, get } = useApi<BloodRequestsResponse>();
-
-  // Fetch blood requests on component mount
-  React.useEffect(() => {
-    get('/blood-request');
-  }, [get]);
-
-  // Since fetchApi already extracts responseData.data, bloodRequestsData is the array directly
-  const bloodRequests = Array.isArray(bloodRequestsData) ? bloodRequestsData : (bloodRequestsData?.data || []);
-
-
-
-  // Filter logic
-  const filteredRequests = bloodRequests.filter(request => {
-    const matchesSearch = 
-      request.patient_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      request.user.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      request.hospital.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      request.diagnosis.toLowerCase().includes(searchTerm.toLowerCase());
-    
-    const matchesStatus = filterStatus === 'all' || request.status === filterStatus;
-    const matchesUrgency = filterUrgency === 'all' || request.urgency_level === filterUrgency;
-    const matchesBloodType = filterBloodType === 'all' || request.blood_type === filterBloodType;
-
-    return matchesSearch && matchesStatus && matchesUrgency && matchesBloodType;
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  
+  // API state
+  const [bloodRequests, setBloodRequests] = useState<BloodRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    per_page: 12,
+    total_items: 0,
+    total_pages: 0
   });
 
+  // Filter state
+  const [filters, setFilters] = useState<FilterState>({
+    search: '',
+    urgency_level: '',
+    blood_type: '',
+    min_quantity: '',
+    max_quantity: '',
+    start_date: '',
+    end_date: '',
+    status: ''
+  });
 
+  // Pagination and sorting state
+  const [paginationState, setPaginationState] = useState<PaginationState>({
+    page: 1,
+    limit: 10,
+    sort: 'created_at',
+    order: 'desc'
+  });
+
+  const { get: getApi } = useApi<any>();
+
+  // Build query string from filters and pagination
+  const buildQueryString = useCallback(() => {
+    const params = new URLSearchParams();
+    
+    // Add pagination
+    params.append('page', paginationState.page.toString());
+    params.append('limit', paginationState.limit.toString());
+    params.append('sort', paginationState.sort);
+    params.append('order', paginationState.order);
+    
+    // Add filters (only if they have values)
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value && value.trim() !== '') {
+        params.append(key, value.trim());
+      }
+    });
+    
+    return params.toString();
+  }, [filters, paginationState]);
+
+  // Fetch blood requests with current filters and pagination
+  const fetchBloodRequests = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    
+    try {
+      const queryString = buildQueryString();
+      const response = await getApi(`/blood-request?${queryString}`);
+      
+                   if (response && response.data) {
+        const dataArray = Array.isArray(response.data) ? response.data : [];
+        setBloodRequests(dataArray);
+        
+        // Set pagination data with fallbacks
+        if ((response as any).pagination) {
+          setPagination((response as any).pagination);
+        } else {
+          // If no pagination data from API, calculate based on data length
+          setPagination({
+            page: paginationState.page,
+            per_page: paginationState.limit,
+            total_items: dataArray.length,
+            total_pages: dataArray.length > 0 ? Math.ceil(dataArray.length / paginationState.limit) : 1
+          });
+        }
+      } else {
+        setError('Gagal memuat data permintaan darah');
+      }
+    } catch (err: any) {
+      setError('Terjadi kesalahan saat memuat data');
+      console.error('Error fetching blood requests:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [getApi, buildQueryString]);
+
+  // Effect to fetch data when filters or pagination change
+  useEffect(() => {
+    fetchBloodRequests();
+  }, [fetchBloodRequests]);
+
+  // Handle filter changes
+  const handleFilterChange = (key: keyof FilterState, value: string) => {
+    setFilters(prev => ({ ...prev, [key]: value }));
+    setPaginationState(prev => ({ ...prev, page: 1 })); // Reset to first page
+  };
+
+  // Handle pagination changes
+  const handlePageChange = (newPage: number) => {
+    setPaginationState(prev => ({ ...prev, page: newPage }));
+  };
+
+  // Handle sorting changes
+  const handleSortChange = (sortField: string) => {
+    setPaginationState(prev => ({
+      ...prev,
+      sort: sortField,
+      order: prev.sort === sortField && prev.order === 'desc' ? 'asc' : 'desc',
+      page: 1
+    }));
+  };
+
+  // Clear all filters
+  const clearFilters = () => {
+    setFilters({
+      search: '',
+      urgency_level: '',
+      blood_type: '',
+      min_quantity: '',
+      max_quantity: '',
+      start_date: '',
+      end_date: '',
+      status: ''
+    });
+    setPaginationState(prev => ({ ...prev, page: 1 }));
+  };
+
+  // Generate pagination numbers
+  const getPaginationNumbers = () => {
+    const delta = 2;
+    const range = [];
+    const rangeWithDots = [];
+
+    for (
+      let i = Math.max(2, paginationState.page - delta);
+      i <= Math.min(pagination.total_pages - 1, paginationState.page + delta);
+      i++
+    ) {
+      range.push(i);
+    }
+
+    if (paginationState.page - delta > 2) {
+      rangeWithDots.push(1, '...');
+    } else {
+      rangeWithDots.push(1);
+    }
+
+    rangeWithDots.push(...range);
+
+    if (paginationState.page + delta < pagination.total_pages - 1) {
+      rangeWithDots.push('...', pagination.total_pages);
+    } else {
+      rangeWithDots.push(pagination.total_pages);
+    }
+
+    return rangeWithDots;
+  };
 
   const getUrgencyColor = (urgency: string) => {
     switch (urgency.toLowerCase()) {
@@ -201,36 +355,20 @@ const BloodRequestsPage: React.FC = () => {
   };
 
   const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('id-ID', {
+    const date = new Date(dateString);
+    return date.toLocaleDateString('id-ID', {
       year: 'numeric',
       month: 'long',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
+      day: 'numeric'
     });
   };
 
   const handleRefresh = () => {
-    get('/blood-request');
-    addNotification({
-      type: 'success',
-      title: 'Data Diperbarui',
-      message: 'Data permintaan darah berhasil diperbarui'
-    });
+    fetchBloodRequests();
   };
 
   const handleDonate = (request: BloodRequest) => {
-    // Navigate to donor registration with pre-filled data
-    navigate('/donor-register', { 
-      state: { 
-        bloodRequest: request,
-        prefilledData: {
-          blood_type: request.blood_type,
-          hospital_id: request.hospital_id,
-          event_name: request.event_name
-        }
-      }
-    });
+    navigate(`/donor-register?requestId=${request.id}`);
   };
 
   const handleCreateBloodRequest = () => {
@@ -243,13 +381,13 @@ const BloodRequestsPage: React.FC = () => {
   };
 
   const handleCloseEditRequestModal = () => {
-    setSelectedRequest(null);
     setEditRequestModalOpen(false);
+    setSelectedRequest(null);
   };
 
   const handleEditSuccess = () => {
     // Refresh the data after successful edit
-    get('/blood-request');
+    fetchBloodRequests();
   };
 
   if (loading) {
@@ -321,7 +459,7 @@ const BloodRequestsPage: React.FC = () => {
           <FadeIn direction="up" delay={0.1}>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
               <div className="bg-white rounded-2xl p-6 shadow-lg text-center">
-                <div className="text-2xl font-bold text-blue-600">{bloodRequests.length}</div>
+                <div className="text-2xl font-bold text-blue-600">{pagination.total_items}</div>
                 <div className="text-sm text-gray-600">Total Permintaan</div>
               </div>
               <div className="bg-white rounded-2xl p-6 shadow-lg text-center">
@@ -345,64 +483,121 @@ const BloodRequestsPage: React.FC = () => {
             </div>
           </FadeIn>
 
-          {/* Filters and Search */}
+          {/* Enhanced Filters and Search */}
           <FadeIn direction="up" delay={0.2}>
             <div className="bg-white rounded-2xl p-6 shadow-lg mb-8">
-              <div className="flex flex-col lg:flex-row gap-4 items-start lg:items-center justify-between">
-                {/* Search */}
-                <div className="relative flex-1 max-w-md">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
-                  <input
-                    type="text"
-                    placeholder="Cari pasien, rumah sakit, atau diagnosis..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent"
-                  />
-                </div>
+              {/* Main Search Bar */}
+              <div className="relative mb-6">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
+                <input
+                  type="text"
+                  placeholder="Cari pasien, rumah sakit, atau diagnosis..."
+                  value={filters.search}
+                  onChange={(e) => handleFilterChange('search', e.target.value)}
+                  className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent text-lg"
+                />
+              </div>
 
-                {/* Filters */}
+              {/* Quick Filters Row */}
+              <div className="flex flex-wrap gap-3 mb-4">
+                <select
+                  value={filters.urgency_level}
+                  onChange={(e) => handleFilterChange('urgency_level', e.target.value)}
+                  className="px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent text-sm"
+                >
+                  <option value="">Semua Urgensi</option>
+                  <option value="critical">Sangat Mendesak</option>
+                  <option value="high">Mendesak</option>
+                  <option value="medium">Sedang</option>
+                  <option value="low">Normal</option>
+                </select>
+
+                <select
+                  value={filters.blood_type}
+                  onChange={(e) => handleFilterChange('blood_type', e.target.value)}
+                  className="px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent text-sm"
+                >
+                  <option value="">Semua Golongan</option>
+                  <option value="A+">A+</option>
+                  <option value="A-">A-</option>
+                  <option value="B+">B+</option>
+                  <option value="B-">B-</option>
+                  <option value="AB+">AB+</option>
+                  <option value="AB-">AB-</option>
+                  <option value="O+">O+</option>
+                  <option value="O-">O-</option>
+                </select>
+
+                {/* <select
+                  value={filters.status}
+                  onChange={(e) => handleFilterChange('status', e.target.value)}
+                  className="px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent text-sm"
+                >
+                  <option value="">Semua Status</option>
+                  <option value="pending">Menunggu</option>
+                  <option value="active">Aktif</option>
+                  <option value="completed">Selesai</option>
+                  <option value="canceled">Dibatalkan</option>
+                </select> */}
+
+                <button
+                  onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
+                  className="flex items-center space-x-2 px-4 py-2 border border-gray-300 rounded-xl hover:bg-gray-50 transition-colors text-sm"
+                >
+                  <Filter className="w-4 h-4" />
+                  <span>Filter Lanjutan</span>
+                </button>
+              </div>
+
+              {/* Advanced Filters */}
+              {showAdvancedFilters && (
+                <FadeIn direction="down" delay={0.1}>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-4 bg-gray-50 rounded-xl mb-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">Min Quantity</label>
+                      <input
+                        type="number"
+                        placeholder="Min kantong"
+                        value={filters.min_quantity}
+                        onChange={(e) => handleFilterChange('min_quantity', e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">Max Quantity</label>
+                      <input
+                        type="number"
+                        placeholder="Max kantong"
+                        value={filters.max_quantity}
+                        onChange={(e) => handleFilterChange('max_quantity', e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">Start Date</label>
+                      <input
+                        type="date"
+                        value={filters.start_date}
+                        onChange={(e) => handleFilterChange('start_date', e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">End Date</label>
+                      <input
+                        type="date"
+                        value={filters.end_date}
+                        onChange={(e) => handleFilterChange('end_date', e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent text-sm"
+                      />
+                    </div>
+                  </div>
+                </FadeIn>
+              )}
+
+              {/* Action Buttons and Sort */}
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between space-y-4 lg:space-y-0">
                 <div className="flex flex-wrap gap-3">
-                  <select
-                    value={filterStatus}
-                    onChange={(e) => setFilterStatus(e.target.value)}
-                    className="px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent text-sm"
-                  >
-                    <option value="all">Semua Status</option>
-                    <option value="pending">Menunggu</option>
-                    <option value="active">Aktif</option>
-                    <option value="completed">Selesai</option>
-                    <option value="canceled">Dibatalkan</option>
-                  </select>
-
-                  <select
-                    value={filterUrgency}
-                    onChange={(e) => setFilterUrgency(e.target.value)}
-                    className="px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent text-sm"
-                  >
-                    <option value="all">Semua Urgensi</option>
-                    <option value="critical">Sangat Mendesak</option>
-                    <option value="high">Mendesak</option>
-                    <option value="medium">Sedang</option>
-                    <option value="low">Normal</option>
-                  </select>
-
-                  <select
-                    value={filterBloodType}
-                    onChange={(e) => setFilterBloodType(e.target.value)}
-                    className="px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent text-sm"
-                  >
-                    <option value="all">Semua Golongan</option>
-                    <option value="A+">A+</option>
-                    <option value="A-">A-</option>
-                    <option value="B+">B+</option>
-                    <option value="B-">B-</option>
-                    <option value="AB+">AB+</option>
-                    <option value="AB-">AB-</option>
-                    <option value="O+">O+</option>
-                    <option value="O-">O-</option>
-                  </select>
-
                   <button
                     onClick={handleCreateBloodRequest}
                     className="flex items-center space-x-2 px-4 py-2 bg-gradient-to-r from-green-600 to-green-700 text-white rounded-xl hover:from-green-700 hover:to-green-800 transition-colors text-sm font-semibold"
@@ -426,14 +621,54 @@ const BloodRequestsPage: React.FC = () => {
                     <RefreshCw className="w-4 h-4" />
                     <span>Refresh</span>
                   </button>
+
+                  {Object.values(filters).some(value => value !== '') && (
+                    <button
+                      onClick={clearFilters}
+                      className="flex items-center space-x-2 px-4 py-2 bg-gray-600 text-white rounded-xl hover:bg-gray-700 transition-colors text-sm"
+                    >
+                      <X className="w-4 h-4" />
+                      <span>Clear Filters</span>
+                    </button>
+                  )}
                 </div>
+
+                {/* Sort Controls */}
+                <div className="flex items-center space-x-3">
+                  <span className="text-sm text-gray-600">Urutkan:</span>
+                  <select
+                    value={paginationState.sort}
+                    onChange={(e) => handleSortChange(e.target.value)}
+                    className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent text-sm"
+                  >
+                    <option value="created_at">Tanggal Dibuat</option>
+                    <option value="event_date">Tanggal Event</option>
+                    <option value="urgency_level">Urgensi</option>
+                    <option value="quantity">Jumlah</option>
+                    <option value="patient_name">Nama Pasien</option>
+                  </select>
+                  <button
+                    onClick={() => handleSortChange(paginationState.sort)}
+                    className="p-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                  >
+                    {paginationState.order === 'desc' ? 
+                      <SortDesc className="w-4 h-4" /> : 
+                      <SortAsc className="w-4 h-4" />
+                    }
+                  </button>
+                </div>
+              </div>
+
+              {/* Results Info */}
+              <div className="mt-4 text-sm text-gray-600">
+                Menampilkan {bloodRequests.length} dari {pagination.total_items} permintaan (Halaman {pagination.page} dari {pagination.total_pages})
               </div>
             </div>
           </FadeIn>
 
           {/* Blood Requests Grid */}
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {filteredRequests.map((request, index) => (
+            {bloodRequests.map((request, index) => (
               <FadeIn key={request.id} direction="up" delay={0.1 * index}>
                 <HoverScale scale={1.02}>
                   <div className="bg-white rounded-2xl shadow-lg overflow-hidden border border-gray-200 hover:shadow-xl transition-all duration-300">
@@ -447,7 +682,6 @@ const BloodRequestsPage: React.FC = () => {
                           onError={(e) => {
                             const target = e.target as HTMLImageElement;
                             target.style.display = 'none';
-                            target.nextElementSibling?.classList.remove('hidden');
                           }}
                         />
                       ) : null}
@@ -593,8 +827,94 @@ const BloodRequestsPage: React.FC = () => {
             ))}
           </div>
 
+          {/* Pagination */}
+          {(bloodRequests.length > 0 || pagination.total_pages > 0) && (
+            <FadeIn direction="up" delay={0.4}>
+              {/* Limit Per Page Dropdown */}
+              <div className="flex items-center justify-end mb-2">
+                <label htmlFor="perPage" className="mr-2 text-sm text-gray-600">Tampilkan</label>
+                <select
+                  id="perPage"
+                  value={paginationState.limit}
+                  onChange={e => {
+                    setPaginationState(prev => ({ ...prev, limit: Number(e.target.value), page: 1 }));
+                  }}
+                  className="px-2 py-1 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-red-500 focus:border-transparent"
+                >
+                  <option value={5}>5</option>
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                </select>
+                <span className="ml-2 text-sm text-gray-600">per halaman</span>
+              </div>
+              {/* Pagination Info */}
+              <div className="mt-2 text-center text-sm text-gray-600">
+                Menampilkan {bloodRequests.length} dari {pagination.total_items} permintaan 
+                (Halaman {paginationState.page} dari {Math.max(pagination.total_pages, 1)})
+              </div>
+
+              {/* Pagination Controls - only show if more than 1 page */}
+              {pagination.total_pages > 1 && (
+                <div className="mt-4 flex items-center justify-center">
+                  <nav className="flex items-center space-x-2">
+                    {/* Previous Button */}
+                    <button
+                      onClick={() => handlePageChange(paginationState.page - 1)}
+                      disabled={paginationState.page === 1}
+                      className={`flex items-center px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                        paginationState.page === 1
+                          ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                          : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-300'
+                      }`}
+                    >
+                      <ChevronLeftIcon className="w-4 h-4 mr-1" />
+                      Sebelumnya
+                    </button>
+
+                    {/* Page Numbers */}
+                    <div className="flex items-center space-x-1">
+                      {getPaginationNumbers().map((page, index) => (
+                        <span key={index}>
+                          {page === '...' ? (
+                            <span className="px-3 py-2 text-gray-500">...</span>
+                          ) : (
+                            <button
+                              onClick={() => handlePageChange(Number(page))}
+                              className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                                paginationState.page === page
+                                  ? 'bg-red-600 text-white'
+                                  : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-300'
+                              }`}
+                            >
+                              {page}
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+
+                    {/* Next Button */}
+                    <button
+                      onClick={() => handlePageChange(paginationState.page + 1)}
+                      disabled={paginationState.page === pagination.total_pages}
+                      className={`flex items-center px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                        paginationState.page === pagination.total_pages
+                          ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                          : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-300'
+                      }`}
+                    >
+                      Selanjutnya
+                      <ChevronRightIcon className="w-4 h-4 ml-1" />
+                    </button>
+                  </nav>
+                </div>
+              )}
+            </FadeIn>
+          )}
+
           {/* Empty State */}
-          {filteredRequests.length === 0 && (
+          {bloodRequests.length === 0 && !loading && (
             <FadeIn direction="up" delay={0.3}>
               <div className="text-center py-12">
                 <Droplet className="w-16 h-16 text-gray-400 mx-auto mb-4" />
@@ -602,19 +922,14 @@ const BloodRequestsPage: React.FC = () => {
                   Tidak Ada Permintaan Ditemukan
                 </h3>
                 <p className="text-gray-600 mb-6">
-                  {searchTerm || filterStatus !== 'all' || filterUrgency !== 'all' || filterBloodType !== 'all'
+                  {Object.values(filters).some(value => value !== '')
                     ? 'Coba ubah filter atau kata kunci pencarian'
                     : 'Belum ada permintaan darah saat ini'}
                 </p>
                 <div className="flex justify-center space-x-4">
-                  {(searchTerm || filterStatus !== 'all' || filterUrgency !== 'all' || filterBloodType !== 'all') ? (
+                  {Object.values(filters).some(value => value !== '') ? (
                     <button
-                      onClick={() => {
-                        setSearchTerm('');
-                        setFilterStatus('all');
-                        setFilterUrgency('all');
-                        setFilterBloodType('all');
-                      }}
+                      onClick={clearFilters}
                       className="bg-red-600 text-white px-6 py-2 rounded-xl hover:bg-red-700 transition-colors"
                     >
                       Reset Filter
