@@ -5,7 +5,7 @@ export const ENV_CONFIG = {
   CHATBOT_WEBHOOK_URL: process.env.REACT_APP_CHATBOT_WEBHOOK_URL || 'https://vertically-possible-amoeba.ngrok-free.app/webhook-test/0f8b8e46-3150-4d54-9ed4-5bf0d7952d17',
   
   // API Configuration
-  API_BASE_URL: process.env.REACT_APP_API_BASE_URL || 'https://apidarahconnect.experienceroleplay.online/api/v1',
+  API_BASE_URL: process.env.REACT_APP_API_BASE_URL || 'https://apidarahconnect.indiramaju.com/api/v1',
   API_TIMEOUT: parseInt(process.env.REACT_APP_API_TIMEOUT || '10000'),
   
   // Debug Configuration
@@ -59,4 +59,4 @@ export const isProduction = (): boolean => {
   return ENV_CONFIG.ENV === 'production' || process.env.NODE_ENV === 'production';
 };
 
-export default ENV_CONFIG; 
+export default ENV_CONFIG;
